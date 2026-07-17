@@ -405,12 +405,20 @@ document.addEventListener('DOMContentLoaded', () => {
         code += `\n`;
         code += `@init\n`;
         code += `PI = 3.14159265359;\n`;
+        code += `srate = (srate > 0) ? srate : 48000; // Ensure sample rate is available and non-zero\n`;
+        code += `\n`;
+        code += `// --- Preamp Calculation ---\n`;
+        code += `global_preamp_db = ${formatEelNum(parsed.preamps.all)};\n`;
+        code += `lr_preamp_db = ${formatEelNum(lrPreamp)};\n`;
+        code += `\n`;
+        code += `// Calculate total linear gain\n`;
+        code += `total_gain = 10 ^ ((global_preamp_db + lr_preamp_db) / 20);\n`;
         code += `\n`;
         code += `// --- RBJ Biquad Calculation Functions ---\n`;
         code += `function calc_peak(freq, q, gain_db) (\n`;
         code += `  w0 = 2 * PI * freq / srate;\n`;
         code += `  alpha = sin(w0) / (2 * q);\n`;
-        code += `  A = pow(10, gain_db / 40);\n`;
+        code += `  A = 10 ^ (gain_db / 40);\n`;
         code += `\n`;
         code += `  b0 = 1 + alpha * A;\n`;
         code += `  b1 = -2 * cos(w0);\n`;
@@ -430,7 +438,7 @@ document.addEventListener('DOMContentLoaded', () => {
         code += `function calc_lshelf(freq, q, gain_db) (\n`;
         code += `  w0 = 2 * PI * freq / srate;\n`;
         code += `  alpha = sin(w0) / (2 * q);\n`;
-        code += `  A = pow(10, gain_db / 40);\n`;
+        code += `  A = 10 ^ (gain_db / 40);\n`;
         code += `\n`;
         code += `  cos_w0 = cos(w0);\n`;
         code += `  sqrt_A = sqrt(A);\n`;
@@ -453,7 +461,7 @@ document.addEventListener('DOMContentLoaded', () => {
         code += `function calc_hshelf(freq, q, gain_db) (\n`;
         code += `  w0 = 2 * PI * freq / srate;\n`;
         code += `  alpha = sin(w0) / (2 * q);\n`;
-        code += `  A = pow(10, gain_db / 40);\n`;
+        code += `  A = 10 ^ (gain_db / 40);\n`;
         code += `\n`;
         code += `  cos_w0 = cos(w0);\n`;
         code += `  sqrt_A = sqrt(A);\n`;
@@ -482,67 +490,62 @@ document.addEventListener('DOMContentLoaded', () => {
         code += `  yn;\n`;
         code += `);\n`;
         code += `\n`;
-        // Initialize sample rate tracking variables
-        code += `// Initialize sample rate tracking variables\n`;
-        code += `last_srate = 0;\n`;
-        code += `need_recalc = 1;\n`;
+        code += `// --- Filter Definitions ---\n`;
+        code += `\n`;
+        
+        // 1. Global Filters
+        code += `// 1. GLOBAL FILTERS (Applied to BOTH channels)\n`;
+        if (parsed.filters.all.length === 0) {
+            code += `// None\n`;
+        } else {
+            parsed.filters.all.forEach((filter, index) => {
+                const bandNum = index + 1;
+                code += `// ${filter.raw}\n`;
+                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
+                code += `g_band${bandNum}L.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)}); g_band${bandNum}R.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
+            });
+        }
+        code += `\n`;
+
+        // 2. Channel-Specific Filters
+        code += `// 2. CHANNEL SPECIFIC FILTERS\n`;
+        code += `\n`;
+        code += `// Channel L\n`;
+        if (parsed.filters.L.length === 0) {
+            code += `// None\n`;
+        } else {
+            parsed.filters.L.forEach((filter, index) => {
+                const bandNum = index + 1;
+                code += `// ${filter.raw}\n`;
+                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
+                code += `l_band${bandNum}.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
+            });
+        }
+        code += `\n`;
+
+        code += `// Channel R\n`;
+        if (parsed.filters.R.length === 0) {
+            code += `// None\n`;
+        } else {
+            parsed.filters.R.forEach((filter, index) => {
+                const bandNum = index + 1;
+                code += `// ${filter.raw}\n`;
+                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
+                code += `r_band${bandNum}.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
+            });
+        }
         code += `\n`;
 
         // @sample Section
         code += `@sample\n`;
-        code += `// 1. Check for sample rate changes to dynamically recalculate coefficients\n`;
-        code += `srate != last_srate ? (\n`;
-        code += `  last_srate = srate;\n`;
-        code += `  need_recalc = 1;\n`;
-        code += `);\n`;
-        code += `\n`;
         
-        code += `need_recalc ? (\n`;
-        code += `  need_recalc = 0;\n`;
-        code += `  \n`;
-        code += `  // --- Preamp Calculation ---\n`;
-        code += `  global_preamp_db = ${formatEelNum(parsed.preamps.all)};\n`;
-        code += `  lr_preamp_db = ${formatEelNum(lrPreamp)};\n`;
-        code += `  total_gain = pow(10, (global_preamp_db + lr_preamp_db) / 20);\n`;
-        code += `  \n`;
-        code += `  // --- Filter Coefficient Initialization ---\n`;
-        
-        // Populate filter definitions inside need_recalc
-        if (parsed.filters.all.length > 0) {
-            code += `  // Global Filters (Both channels)\n`;
-            parsed.filters.all.forEach((filter, index) => {
-                const bandNum = index + 1;
-                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
-                code += `  g_band${bandNum}L.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
-                code += `  g_band${bandNum}R.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
-            });
-        }
-        if (parsed.filters.L.length > 0) {
-            code += `  // Left Channel Filters\n`;
-            parsed.filters.L.forEach((filter, index) => {
-                const bandNum = index + 1;
-                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
-                code += `  l_band${bandNum}.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
-            });
-        }
-        if (parsed.filters.R.length > 0) {
-            code += `  // Right Channel Filters\n`;
-            parsed.filters.R.forEach((filter, index) => {
-                const bandNum = index + 1;
-                const calcFunc = filter.type === 'PK' ? 'calc_peak' : (filter.type === 'LSC' ? 'calc_lshelf' : 'calc_hshelf');
-                code += `  r_band${bandNum}.${calcFunc}(${formatEelNum(filter.freq)}, ${formatEelNum(filter.q)}, ${formatEelNum(filter.gain)});\n`;
-            });
-        }
-        code += `);\n`;
-        code += `\n`;
-        
-        // Step 2: Preamp Total Gain application
+        // Step 1: Preamp Total Gain
         code += `// 2. Apply Total Preamp Gain (Global + L/R Preamp)\n`;
         code += `spl0 = spl0 * total_gain;\n`;
         code += `spl1 = spl1 * total_gain;\n`;
         code += `\n`;
 
-        // Step 3: Apply Global Filters
+        // Step 2: Apply Global Filters
         if (parsed.filters.all.length > 0) {
             code += `// 3. Apply Global Filters (Same for both)\n`;
             parsed.filters.all.forEach((_, index) => {
@@ -555,9 +558,9 @@ document.addEventListener('DOMContentLoaded', () => {
             code += `\n`;
         }
 
-        // Step 4: Apply Channel Specific Filters (Independent EQ)
+        // Step 3: Apply Channel Specific Filters (Independent EQ)
         if (parsed.filters.L.length > 0 || parsed.filters.R.length > 0) {
-            code += `// 4. Apply Channel Specific Filters (Independent EQ)\n`;
+            code += `// 4. Apply Channel Specific Filters (L filters to spl0, R filters to spl1)\n`;
             parsed.filters.L.forEach((_, index) => {
                 code += `spl0 = l_band${index + 1}.process_biquad(spl0);\n`;
             });
@@ -569,18 +572,18 @@ document.addEventListener('DOMContentLoaded', () => {
             if (parsed.filters.R.length > 0) code += `\n`;
         }
 
-        // Step 5: Swap Channels (requested order: Independent EQ first, then swap!)
+        // Step 4: Swap Channels (requested order: Independent EQ first, then swap!)
         if (doSwap) {
-            code += `// 5. Swap Output Channels (Left <-> Right) AFTER EQ\n`;
+            code += `// Swap Output Channels (Left <-> Right) AFTER EQ\n`;
             code += `swap_temp = spl0;\n`;
             code += `spl0 = spl1;\n`;
             code += `spl1 = swap_temp;\n`;
             code += `\n`;
         }
 
-        // Step 6: Polarity Inversion
+        // Step 5: Polarity Inversion
         if (doInvert) {
-            code += `// 6. Invert Polarity\n`;
+            code += `// Invert Polarity\n`;
             code += `spl0 = -spl0;\n`;
             code += `spl1 = -spl1;\n`;
             code += `\n`;
