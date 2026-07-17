@@ -539,7 +539,16 @@ document.addEventListener('DOMContentLoaded', () => {
         // @sample Section
         code += `@sample\n`;
         
-        // Step 1: Preamp Total Gain
+        // Step 1: Swap Channels FIRST (if requested)
+        if (doSwap) {
+            code += `// Swap Input Channels (Left <-> Right) BEFORE EQ\n`;
+            code += `swap_temp = spl0;\n`;
+            code += `spl0 = spl1;\n`;
+            code += `spl1 = swap_temp;\n`;
+            code += `\n`;
+        }
+        
+        // Step 2: Apply Total Preamp Gain
         code += `// 2. Apply Total Preamp Gain (Global + L/R Preamp)\n`;
         code += `spl0 = spl0 * total_gain;\n`;
         code += `spl1 = spl1 * total_gain;\n`;
@@ -570,15 +579,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 code += `spl1 = r_band${index + 1}.process_biquad(spl1);\n`;
             });
             if (parsed.filters.R.length > 0) code += `\n`;
-        }
-
-        // Step 4: Swap Channels (requested order: Independent EQ first, then swap!)
-        if (doSwap) {
-            code += `// Swap Output Channels (Left <-> Right) AFTER EQ\n`;
-            code += `swap_temp = spl0;\n`;
-            code += `spl0 = spl1;\n`;
-            code += `spl1 = swap_temp;\n`;
-            code += `\n`;
         }
 
         // Step 5: Polarity Inversion
