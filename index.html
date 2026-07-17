@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Equalizer APO to JamesDSP EEL Converter</title>
+    <meta name="description" content="Equalizer APO format (.txt) presets to RootlessJamesDSP LiveProg (.eel) script converter. Runs entirely in the browser.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- CSS -->
+    <link rel="stylesheet" href="styles.css?v=7">
+    <!-- JSZip for batch zip generation -->
+    <script src="jszip.min.js?v=7"></script>
+    <!-- App Logic -->
+    <script src="app.js?v=7" defer></script>
+</head>
+<body>
+    <div class="decor-blob decor-blob-1"></div>
+    <div class="decor-blob decor-blob-2"></div>
+    <div class="decor-blob decor-blob-3"></div>
+
+    <div class="app-container">
+        <header class="app-header">
+            <div class="logo-area">
+                <span class="pulse-dot"></span>
+                <h1>APO to JamesDSP EEL</h1>
+            </div>
+            <p class="subtitle">Equalizer APO形式 (.txt) のプリセットを、RootlessJamesDSPのLiveProgスクリリート (.eel) へ一括変換します</p>
+        </header>
+
+        <main class="app-main">
+            <!-- Left Panel: Upload and Queue -->
+            <section class="panel upload-panel">
+                <div class="panel-header">
+                    <h2>1. ファイルを追加 / テキスト貼り付け</h2>
+                </div>
+
+                <div class="tabs">
+                    <button class="tab-btn active" data-tab="upload">ファイル追加</button>
+                    <button class="tab-btn" data-tab="paste">プロファイルを貼り付け</button>
+                </div>
+                
+                <div id="uploadTabContent" class="tab-content">
+                    <div id="dropzone" class="dropzone">
+                        <input type="file" id="fileInput" multiple accept=".txt" class="file-input-hidden">
+                        <div class="dropzone-content">
+                            <svg class="upload-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                            </svg>
+                            <p class="main-instruction">ここに Equalizer APO の <strong>.txt ファイルをドラッグ＆ドロップ</strong></p>
+                            <p class="sub-instruction">または クリックしてファイルを選択</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="pasteTabContent" class="tab-content tab-content-hidden">
+                    <div class="paste-area-container">
+                        <div class="input-group">
+                            <label for="pasteFileName">スクリプト名:</label>
+                            <input type="text" id="pasteFileName" placeholder="pasted_preset" value="pasted_preset">
+                        </div>
+                        <div class="textarea-wrapper">
+                            <textarea id="pasteTextarea" placeholder="ここに Equalizer APO 形式のテキストを貼り付けてください&#10;例:&#10;Preamp: -6.3 dB&#10;Filter 1: ON LSC Fc 20 Hz Gain 5.54 dB Q 0.657&#10;..."></textarea>
+                            <button id="btnClearPaste" class="btn-clear-textarea" title="入力をクリア">
+                                <svg class="clear-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="input-group paste-options-group">
+                            <label class="checkbox-container label-paste-opt">
+                                <input type="checkbox" id="pasteSwap">
+                                <span class="checkmark"></span>
+                                <span class="chk-label-text">スワップ</span>
+                            </label>
+                            <label class="checkbox-container label-paste-opt">
+                                <input type="checkbox" id="pasteInvert">
+                                <span class="checkmark"></span>
+                                <span class="chk-label-text">極性反転</span>
+                            </label>
+                        </div>
+                        <button id="btnPasteAdd" class="btn btn-primary" style="margin-top: 0.25rem; width: 100%;">
+                            <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                            </svg>
+                            キューに追加
+                        </button>
+                    </div>
+                </div>
+
+                <div class="queue-header">
+                    <h3>変換キュー (<span id="fileCount">0</span> 件)</h3>
+                    <button id="btnClear" class="btn btn-secondary btn-sm" disabled>リストをクリア</button>
+                </div>
+
+                <div class="table-container">
+                    <table id="filesTable">
+                        <thead>
+                            <tr>
+                                <th>ファイル名</th>
+                                <th>解析結果</th>
+                                <th class="col-center">スワップ</th>
+                                <th class="col-center">極性反転</th>
+                                <th class="col-center">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="filesQueue">
+                            <!-- JS will populate rows here -->
+                            <tr id="emptyRow">
+                                <td colspan="5" class="empty-state">
+                                    ファイルが追加されていません。上記のエリアから追加してください。
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="action-bar">
+                    <button id="btnConvertZip" class="btn btn-primary" disabled>
+                        <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        ZIP形式で一括保存
+                    </button>
+                </div>
+            </section>
+
+            <!-- Right Panel: Live Preview -->
+            <section class="panel preview-panel">
+                <div class="panel-header preview-header-flex">
+                    <h2>2. 変換結果プレビュー</h2>
+                    <div id="previewActions" class="preview-actions-hidden">
+                        <button id="btnCopy" class="btn btn-secondary btn-sm">
+                            コピー
+                        </button>
+                        <button id="btnDownloadSingle" class="btn btn-primary btn-sm">
+                            .eel を保存
+                        </button>
+                    </div>
+                </div>
+
+                <div class="preview-container">
+                    <div id="previewMeta" class="preview-meta">
+                        <span id="previewFileName">選択中のファイル: なし</span>
+                    </div>
+                    <pre class="code-viewport"><code id="codeOutput" class="code-content">// 変換キューのファイルを選択すると、ここにプレビューが表示されます。</code></pre>
+                </div>
+            </section>
+        </main>
+
+        <section class="panel instructions-panel">
+            <h2>使い方 & Androidへの導入手順</h2>
+            <div class="steps-grid">
+                <div class="step-card">
+                    <div class="step-num">1</div>
+                    <h3>変換と保存</h3>
+                    <p>Equalizer APO 形式の <code>.txt</code> ファイルをアップロードするか、またはプロファイルを直接貼り付けて読み込ませ、必要に応じて「スワップ」や「極性反転」を選択し、<code>.eel</code> ファイルを保存します。</p>
+                </div>
+                <div class="step-card">
+                    <div class="step-num">2</div>
+                    <h3>フォルダへ配置</h3>
+                    <p>Android端末をPCに接続するかファイルマネージャーを使用し、保存した <code>.eel</code> ファイルを以下のフォルダへ配置します。<br>
+                    <code>/storage/emulated/0/JamesDSP/liveprog/</code><br>
+                    <small>※ フォルダがない場合はRootlessJamesDSPのLiveProgメニューから一度ダミーファイルを作成するか、手動でフォルダを作成してください。</small></p>
+                </div>
+                <div class="step-card">
+                    <div class="step-num">3</div>
+                    <h3>アプリ側で適用</h3>
+                    <p>RootlessJamesDSPアプリを開き、<strong>LiveProg (Live Programmable DSP)</strong> を有効化して、一覧から配置したスクリプトを選択して有効化します。</p>
+                </div>
+            </div>
+        </section>
+
+        <footer class="app-footer">
+            <p>&copy; 2026 Peace TXT to RootlessJamesDSP EEL Converter. MIT License.</p>
+        </footer>
+    </div>
+</body>
+</html>
